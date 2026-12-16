@@ -1,0 +1,8 @@
+{
+  "rootDir": "..",
+  "testEnvironment": "node",
+  "testRegex": "(message-regressions|chat-media).spec.ts$",
+  "modulePathIgnorePatterns": ["<rootDir>/dist/", "<rootDir>/src/generated/"],
+  "moduleNameMapper": { "^src/(.*)$": "<rootDir>/src/$1" },
+  "transform": { "^.+\\.ts$": ["ts-jest", { "tsconfig": "tsconfig.json" }] }
+}

@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Message" ADD COLUMN "isFromMe" BOOLEAN NOT NULL DEFAULT false;

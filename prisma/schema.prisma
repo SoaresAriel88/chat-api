@@ -1,0 +1,433 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+  AUDIO
+  VIDEO
+  STICKER
+}
+
+enum MessageStatus {
+  PENDING
+  SENT
+  DELIVERED
+  READ
+  ERROR
+}
+
+enum Status {
+  ACTIVE
+  INACTIVE
+}
+
+enum ChannelType {
+  WHATSAPP
+  INSTAGRAM
+  TELEGRAM
+  WEBSITE
+}
+
+enum ChannelStatus {
+  DISCONNECTED
+  CONNECTING
+  CONNECTED
+  ERROR
+}
+
+model Tenant {
+  id        String    @id @default(uuid())
+  name      String
+  slug      String    @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  users                    User[]
+  conversations            Conversation[]
+  conversationParticipants ConversationParticipant[]
+  messages                 Message[]
+  messageReactions         MessageReaction[]
+  messageDeletes           MessageDelete[]
+  contactIdentities        ContactIdentity[]
+  roles                    Role[]
+  categories               Category[]
+  contacts                 Contact[]
+  channels                 Channel[]
+  whatsappGroups           WhatsAppGroup[]
+  blacklistTokens          BlacklistToken[]
+}
+
+model User {
+  id        String    @id @default(uuid())
+  email     String
+  name      String
+  password  String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  emailVerified Boolean @default(false)
+
+  tokenVersion Int @default(0)
+
+  resetPasswordOtp          String?
+  resetPasswordOtpExpiresAt DateTime?
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  conversations    ConversationParticipant[]
+  messages         Message[]
+  messageReactions MessageReaction[]
+  messageDeletes   MessageDelete[]
+  devices          UserDevice[]
+
+  roles Role[] @relation("UserRoles")
+  blacklistTokens  BlacklistToken[]
+
+  @@unique([email, tenantId])
+  @@unique([id, tenantId])
+  @@index([tenantId])
+}
+
+model UserDevice {
+  id String @id @default(uuid())
+
+  userId String
+
+  token    String
+  platform String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, token])
+  @@index([userId])
+}
+
+model Contact {
+  id String @id @default(uuid())
+
+  name      String?
+  avatarUrl String?
+
+  tenantId String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  conversations Conversation[]
+
+  messages Message[]
+
+  messageReactions MessageReaction[]
+
+  messageDeletes MessageDelete[]
+
+  identities ContactIdentity[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+model ContactIdentity {
+  id String @id @default(uuid())
+
+  contactId String
+  tenantId  String
+
+  contact Contact @relation(fields: [contactId], references: [id])
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+
+  channel ChannelType
+
+  externalId String
+
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, channel, externalId])
+  @@index([tenantId])
+}
+
+model Channel {
+  id String @id @default(uuid())
+
+  name String
+
+  type ChannelType
+
+  status ChannelStatus @default(DISCONNECTED)
+
+  settings Json?
+
+  tenantId String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  conversations  Conversation[]
+  whatsappGroups WhatsAppGroup[]
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+}
+
+model Conversation {
+  id String @id @default(uuid())
+
+  name String
+
+  tenantId String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  participants ConversationParticipant[]
+
+  messages Message[]
+
+  contactId String?
+
+  contact Contact? @relation(fields: [contactId], references: [id])
+
+  channelId String?
+
+  channel Channel? @relation(fields: [channelId], references: [id])
+
+  groupId String?
+  group   WhatsAppGroup? @relation(fields: [groupId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, channelId, contactId])
+  @@unique([tenantId, channelId, groupId])
+  @@index([tenantId])
+}
+
+model WhatsAppGroup {
+  id         String  @id @default(uuid())
+  externalId String
+  name       String?
+  avatarUrl  String?
+  tenantId   String
+  channelId  String
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  channel       Channel        @relation(fields: [channelId], references: [id])
+  conversations Conversation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, channelId, externalId])
+  @@index([tenantId])
+  @@index([channelId])
+}
+
+model ConversationParticipant {
+  id String @id @default(uuid())
+
+  userId         String
+  conversationId String
+  tenantId       String
+
+  user User @relation(fields: [userId, tenantId], references: [id, tenantId])
+
+  conversation Conversation @relation(fields: [conversationId, tenantId], references: [id, tenantId])
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  joinedAt   DateTime  @default(now())
+  leftAt     DateTime?
+  lastReadAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, conversationId])
+  @@index([tenantId])
+  @@index([userId, tenantId])
+  @@index([conversationId, tenantId])
+}
+
+model Message {
+  id String @id @default(uuid())
+
+  type MessageType @default(TEXT)
+
+  content String?
+  interactive Json?
+
+  fileUrl  String?
+  fileName String?
+  mimeType String?
+  fileSize Int?
+
+  audioDuration Int?
+
+  videoDuration Int?
+
+  conversationId String
+
+  authorId String?
+
+  contactId String?
+
+  tenantId String
+
+  replyToId String?
+
+  replyTo Message? @relation("MessageReply", fields: [replyToId], references: [id])
+
+  replies Message[] @relation("MessageReply")
+
+  reactions MessageReaction[]
+
+  whatsappMessageId String?
+
+  telegramMessageId String?
+
+   isFromMe Boolean @default(false)
+   deletedAt DateTime?
+   editedAt DateTime?
+
+   status MessageStatus @default(SENT)
+
+  conversation Conversation @relation(fields: [conversationId, tenantId], references: [id, tenantId])
+
+  author User? @relation(fields: [authorId, tenantId], references: [id, tenantId])
+
+  contact Contact? @relation(fields: [contactId], references: [id])
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  deletes MessageDelete[]
+
+  createdAt DateTime @default(now())
+
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([conversationId, tenantId])
+  @@index([authorId, tenantId])
+  @@index([replyToId])
+  @@index([whatsappMessageId])
+  @@index([telegramMessageId])
+}
+
+model MessageDelete {
+  id        String   @id @default(uuid())
+
+  messageId String
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  userId    String?
+  user      User?    @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  contactId String?
+  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@unique([messageId, userId])
+  @@unique([messageId, contactId])
+  @@index([messageId])
+  @@index([tenantId])
+}
+
+model MessageReaction {
+  id String @id @default(uuid())
+
+  emoji String
+
+  messageId String
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  authorId String?
+  author   User?   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  contactId String?
+  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([messageId, authorId])
+  @@unique([messageId, contactId])
+  @@index([messageId])
+  @@index([tenantId])
+}
+
+model Role {
+  id        String    @id @default(uuid())
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  users       User[]       @relation("UserRoles")
+  permissions Permission[] @relation("RolePermissions")
+
+  @@unique([name, tenantId])
+}
+
+model Permission {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  roles Role[] @relation("RolePermissions")
+}
+
+model BlacklistToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tenantId  String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user      User      @relation(fields: [userId, tenantId], references: [id, tenantId])
+  tenant    Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@unique([userId, tenantId])
+  @@index([tenantId])
+}
+
+model Category {
+  id        String    @id @default(uuid())
+  name      String
+  status    Status    @default(ACTIVE)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  parentId String?
+  parent   Category?  @relation("CategoryParent", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryParent")
+}
