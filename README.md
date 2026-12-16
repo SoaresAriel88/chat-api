@@ -204,7 +204,10 @@ POST /auth/reset-password
 
 ```bash
 npm install
+npx prisma generate
 ```
+
+O cliente do Prisma não vai no git: rode `npx prisma generate` depois de instalar e antes de compilar ou testar.
 
 ### Environment variables
 
