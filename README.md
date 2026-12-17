@@ -1,262 +1,76 @@
-# Authentication API with OTP, JWT, Email Queue and Rate Limiting
+# chat-api
+
+Backend of a multi-tenant, real-time omnichannel chat platform. It receives and sends WhatsApp and Telegram messages and delivers everything to web and mobile clients over WebSocket.
+
+Part of the [chat-omnichannel](https://github.com/SoaresAriel88/chat-omnichannel) project.
 
 ![NestJS](https://img.shields.io/badge/NestJS-E0234E?style=flat&logo=nestjs&logoColor=white)
 ![Prisma](https://img.shields.io/badge/Prisma-2D3748?style=flat&logo=prisma&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?style=flat&logo=postgresql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat&logo=redis&logoColor=white)
-![JWT](https://img.shields.io/badge/JWT-black?style=flat&logo=JSON%20web%20tokens)
-![License](https://img.shields.io/badge/license-MIT-green)
-
-## Overview
-
-This project is a backend API built with **NestJS** that implements a complete authentication system, including user registration with email verification, login with JWT, and a full password reset flow protected by OTP validation and rate limiting.
-
-The goal of the project is to practice real-world backend concepts: authentication, authorization, asynchronous processing, email delivery, and protection against abuse.
-
----
+![Socket.IO](https://img.shields.io/badge/Socket.IO-010101?style=flat&logo=socketdotio&logoColor=white)
 
 ## Features
 
-### Authentication
+- **Multi-tenant:** `tenantId` is required on the main models (User, Contact, Channel, Conversation, Message and others), with composite unique keys such as `[id, tenantId]`. The JWT carries the tenant.
+- **WhatsApp** (`@whiskeysockets/baileys`): QR code login, send text and attachments, reactions, edit, delete, groups and quick-reply buttons.
+- **Telegram** (`teleproto`): QR code login with a string session, with the same set of provider methods.
+- **Real-time:** Socket.IO gateway with 10 incoming events (`create_room`, `join_room`, `leave_room`, `send_message`, `send_reaction`, `delete_message`, `edit_message`, `send_external_message`, `typing_start`, `typing_stop`).
+- **Attachments:** upload endpoint with a 10 MB limit and MIME type filter; audio and video conversion with FFmpeg.
+- **Push notifications:** Firebase Cloud Messaging for participants who are offline.
+- **Authentication:** bcrypt passwords, JWT (7 days) with `tenantId` and `tokenVersion`, account lockout for 15 minutes after repeated failed logins (tracked in Redis), blacklist and session revocation.
+- **Password reset and email verification:** OTP stored in Redis (10 minutes), protected by a dedicated guard.
+- **Queued emails:** BullMQ processor with three jobs (verification OTP, reset OTP, reset confirmation), sent with nodemailer.
+- **Roles and permissions:** role and permission modules with a `PermissionGuard`.
+- **47 HTTP endpoints** across auth, blacklist, channels, conversations, notification, permission, role, tenants and users.
 
-- User registration with hashed passwords (bcrypt)
-- Email verification via OTP (6-digit code)
-- User login with email and password
-- JWT token generation
-- Protected routes using Guards
+## Tech stack
 
-### Password Reset Flow
+NestJS 11, TypeScript, Prisma 7, PostgreSQL, Redis (ioredis), BullMQ, Socket.IO, Baileys, teleproto, firebase-admin, nodemailer, passport-jwt, bcrypt, FFmpeg.
 
-- Password reset request via email
-- OTP generation and expiration control
-- OTP verification
-- Temporary JWT token for authorizing the password update
-- Password update with hashing
-- Confirmation email after a successful reset
-
-### Email Processing
-
-- Email verification OTP
-- Password reset OTP
-- Password reset confirmation email
-- Asynchronous email delivery using BullMQ + Redis (emails are queued, not sent synchronously inside the request)
-
-### Security
-
-- JWT authentication with Passport
-- Custom `ResetPasswordGuard` for the password reset step
-- Password hashing with bcrypt
-- OTP expiration control (10 minutes)
-- OTP invalidated after use
-- Rate limiting with `@nestjs/throttler` on login and password reset routes
-- Soft delete pattern (`deletedAt`) instead of permanent deletion
-
----
-
-## Architecture
-
-```text
-Client
- │
- ▼
-Controller
- │
- ▼
-Guard
- │
- ▼
-Service
- │
- ▼
-Prisma ORM
- │
- ▼
-PostgreSQL
-```
-
-### Email flow (asynchronous)
-
-```text
-Service
- │
- ▼
-BullMQ Queue (Producer)
- │
- ▼
-Redis
- │
- ▼
-Queue Processor (Worker)
- │
- ▼
-Mail Service (Nodemailer)
- │
- ▼
-SMTP Provider (Mailtrap)
- │
- ▼
-User Email
-```
-
----
-
-## Project Structure
-
-```text
-src/
-├── auth/              # Login, JWT strategy, guards, password reset flow
-├── user/              # User registration, OTP verification, /me route
-├── category/          # CRUD example with soft delete and self-relation
-├── mail/              # Nodemailer service (SMTP integration)
-├── mail-queue/        # BullMQ producer + processor for async emails
-├── database/          # PrismaService (PostgreSQL connection)
-└── main.ts            # Application entry point
-
-prisma/
-├── schema.prisma       # Data models, enums and relations
-└── migrations/         # Database migration history
-```
-
----
-
-## Technologies Used
-
-| Technology | Purpose |
-|---|---|
-| **NestJS** | Main backend framework — Controllers, Services, Guards, Modules, Dependency Injection |
-| **Prisma ORM** | Database communication (create, read, update, delete) using TypeScript objects instead of raw SQL |
-| **PostgreSQL** | Relational database |
-| **JWT** | Stateless authentication and identity validation |
-| **Passport / Passport-JWT** | Authentication middleware — extracts and validates the JWT from the `Authorization` header |
-| **bcrypt** | Password hashing — never stores plain text passwords |
-| **Nodemailer** | Sends OTP and confirmation emails via SMTP |
-| **BullMQ** | Queue management — moves email sending to background jobs |
-| **Redis** | In-memory store used by BullMQ to hold queues and pending jobs |
-| **@nestjs/throttler** | Rate limiting — prevents brute force and spam |
-
----
-
-## Guards
-
-| Guard | Responsibility |
-|---|---|
-| `JwtAuthGuard` | Protects authenticated routes (e.g. `/user/me`) |
-| `ResetPasswordGuard` | Validates the temporary JWT issued after OTP verification, authorizing the password update step |
-
----
-
-## Password Reset Flow (step by step)
-
-### Step 1 — Request reset
-
-```
-POST /auth/forgot-password
-```
-
-- Generates a 6-digit OTP
-- Stores the OTP and its expiration date on the user
-- Sends the OTP by email (via queue)
-
-### Step 2 — Verify OTP
-
-```
-POST /auth/verify-reset-password-otp
-```
-
-- Validates the OTP against the stored value
-- Validates that it has not expired
-- Issues a short-lived JWT authorizing the next step
-
-### Step 3 — Reset password
-
-```
-POST /auth/reset-password
-```
-
-- Validates the temporary JWT using `ResetPasswordGuard`
-- Hashes the new password
-- Updates the user record
-- Clears the OTP fields
-- Sends a confirmation email (via queue)
-
----
-
-## Other Main Routes
-
-| Method | Route | Description | Auth |
-|---|---|---|---|
-| POST | `/user/signup` | Register user, send verification OTP | No |
-| POST | `/user/verify-otp` | Verify email with OTP | No |
-| POST | `/auth/login` | Login, returns JWT | No |
-| GET | `/user/me` | Returns logged-in user data | Yes (JWT) |
-| GET / POST / PUT / DELETE | `/category` | Category CRUD with soft delete and self-relation (parent/children) | Yes (JWT) |
-
----
-
-## How to Run
+## Getting started
 
 ### Requirements
 
-- Node.js 18+
-- Docker (for PostgreSQL and Redis)
+- Node.js
+- PostgreSQL
+- Redis
+- FFmpeg (for audio and video conversion)
 
-### Install dependencies
+### Setup
 
 ```bash
 npm install
-npx prisma generate
-```
-
-O cliente do Prisma não vai no git: rode `npx prisma generate` depois de instalar e antes de compilar ou testar.
-
-### Environment variables
-
-Create a `.env` file at the project root:
-
-```env
-DATABASE_URL="postgresql://usuario:senha@localhost:5432/meubanco"
-JWT_SECRET="your_secret_key"
-MAIL_HOST="sandbox.smtp.mailtrap.io"
-MAIL_PORT=2525
-MAIL_USER="your_mailtrap_user"
-MAIL_PASS="your_mailtrap_pass"
-MAIL_FROM="no-reply@yourapp.com"
-```
-
-### Start PostgreSQL and Redis
-
-```bash
-docker run --name postgres -e POSTGRES_PASSWORD=senha -e POSTGRES_USER=usuario -e POSTGRES_DB=meubanco -p 5432:5432 -d postgres
-docker run --name redis -p 6379:6379 -d redis
-```
-
-### Run migrations
-
-```bash
-npx prisma migrate dev
-```
-
-### Start the application
-
-```bash
+cp .env.example .env      # fill in your own values
+npx prisma generate       # the generated client is not committed
+npx prisma migrate deploy
+npm run seed:admin
 npm run start:dev
 ```
 
----
+The API listens on the port set in `PORT`, or 3000 by default.
 
-## Configuração e segurança
+### Environment variables
 
-- As variáveis de ambiente estão listadas em `.env.example`. Copie para `.env` e preencha.
-- Depois de instalar as dependências, gere o cliente do Prisma antes de compilar ou testar: `npx prisma generate`. O código gerado não é versionado.
-- Nunca versione sessões do WhatsApp (`sessions/`, `creds.json`, `auth_info*`), chaves, credenciais ou a pasta `uploads/`.
+See `.env.example`. The main groups are: `DATABASE_URL`, `JWT_SECRET`, `REDIS_*`, `MAIL_*`, `FIREBASE_*`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `FFMPEG_PATH`.
 
----
+## Testing
+
+Regression tests for message handling and media (22 tests):
+
+```bash
+npx jest --config test/jest-message-regressions.json
+```
+
+Note: the default `npm test` setup does not handle the ESM-only Baileys package yet, so most of the generated "should be defined" specs fail to load. Use the config above until that is fixed.
+
+## Known limitations
+
+- The Instagram provider is a skeleton, and the AI module is disabled.
+- Baileys is pinned to a release candidate (`7.0.0-rc14`) and is an unofficial WhatsApp library.
+- Redis connection settings for BullMQ are set directly in `app.module.ts`.
+- Provider tests against live WhatsApp and Telegram accounts are not included.
 
 ## Author
 
-**Ariel Soares**
-
-- GitHub: [@SoaresAriel088](https://github.com/SoaresAriel088)
-- LinkedIn: [Ariel Soares](https://www.linkedin.com/in/ariel-soares)
-
-Built as a backend study project during a Fullstack Development internship, applying real-world authentication, security, and asynchronous processing patterns with NestJS.
+Ariel Soares Lobo · [LinkedIn](https://linkedin.com/in/ariel-soares772) · [GitHub](https://github.com/SoaresAriel88)
