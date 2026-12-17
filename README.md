@@ -71,6 +71,10 @@ Note: the default `npm test` setup does not handle the ESM-only Baileys package 
 - Redis connection settings for BullMQ are set directly in `app.module.ts`.
 - Provider tests against live WhatsApp and Telegram accounts are not included.
 
+## Repository history
+
+This repository is a clean snapshot of the project. The original development history was not published.
+
 ## Author
 
 Ariel Soares Lobo · [LinkedIn](https://linkedin.com/in/ariel-soares772) · [GitHub](https://github.com/SoaresAriel88)
